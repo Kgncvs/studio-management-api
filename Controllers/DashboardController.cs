@@ -1,0 +1,17 @@
+using Microsoft.AspNetCore.Mvc;
+using StudioManagement.DTOs;
+using StudioManagement.Services;
+
+namespace StudioManagement.Controllers;
+
+// Ana sayfanın özet isteğini DashboardService’e iletir.
+[ApiController]
+[Route("api/dashboard")]
+public class DashboardController(DashboardService service) : ControllerBase
+{
+    [HttpGet("getDashboardSummary")]
+    public ActionResult<DashboardSummaryDto> GetSummary()
+    {
+        return Ok(service.GetSummary());
+    }
+}

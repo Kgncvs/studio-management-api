@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+*.suo
+*.zip
+.env*
+appsettings.*.json
+*secrets*.json
+artifacts/
