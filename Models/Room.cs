@@ -1,6 +1,7 @@
 namespace StudioManagement.Models;
 
-// Oturumların bağlandığı salonun kimliğini ve adını taşır.
+// Oturumların bağlandığı salonun kimliğini, adını ve kaç kişilik olduğunu taşır.
 public record Room(
     int Id,
-    string Name);
+    string Name,
+    int Capacity);

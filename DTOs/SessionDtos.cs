@@ -19,7 +19,29 @@ public record SessionDto(
     int RoomId,
     string Room,
     int TrainerId,
-    string Trainer);
+    string Trainer,
+    int Capacity,
+    int MemberCount);
+
+// IsWaiting true ise üye kapasite dolduğu için bekleme listesindedir.
+public record SessionMemberDto(int MemberId, string Name, bool IsWaiting);
+
+public record SessionMembersDto(
+    int SessionId,
+    int Capacity,
+    IReadOnlyList<SessionMemberDto> Members);
+
+// Kopyalanan haftanın özeti; Skipped, hedefte salonu veya eğitmeni dolu olduğu için atlananlardır.
+public record CopyWeekDto(DateOnly SourceStart, DateOnly TargetStart, int Copied, int Skipped);
+
+// Haftanın herhangi bir günü gönderilebilir; servis pazartesiyi kendisi bulur.
+public class CopyWeekRequest
+{
+    [Required(ErrorMessage = "Kaynak hafta zorunludur (yyyy-MM-dd).")]
+    public DateOnly? SourceDate { get; set; }
+    [Required(ErrorMessage = "Hedef hafta zorunludur (yyyy-MM-dd).")]
+    public DateOnly? TargetDate { get; set; }
+}
 
 public class SessionRequest
 {
@@ -36,4 +58,10 @@ public class SessionRequest
     public int RoomId { get; set; }
     [Range(1, int.MaxValue, ErrorMessage = "Geçerli bir eğitmen kimliği girin.")]
     public int TrainerId { get; set; }
+}
+
+public class SessionMemberRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Geçerli bir üye kimliği girin.")]
+    public int MemberId { get; set; }
 }
