@@ -9,6 +9,7 @@ namespace StudioManagement.Controllers;
 [Route("api/members")]
 public class MembersController(
     MemberService members,
+    MemberSummaryService summaries,
     MemberLessonService lessons,
     MembershipFeeService fees) : ControllerBase
 {
@@ -25,6 +26,12 @@ public class MembersController(
         return Ok(members.GetById(id));
     }
 
+    [HttpGet("getMemberSummary/{id:int}")]
+    public ActionResult<MemberSummaryDto> GetSummary(int id)
+    {
+        return Ok(summaries.GetSummary(id));
+    }
+
     [HttpPost("createMember")]
     public ActionResult<MemberDto> Create(MemberRequest request)
     {
@@ -36,6 +43,14 @@ public class MembersController(
     public ActionResult<MemberDto> Update(int id, MemberRequest request)
     {
         return Ok(members.Update(id, request));
+    }
+
+    [HttpDelete("deleteMember/{id:int}")]
+    public IActionResult Delete(int id)
+    {
+        // Silme başarılıysa gövdesiz 204 döner; engeller MemberService'te kontrol edilir.
+        members.DeleteMember(id);
+        return NoContent();
     }
 
     [HttpGet("getMemberLessons/{id:int}")]
@@ -62,6 +77,26 @@ public class MembersController(
         return Ok(fees.UpdateMonthlyFee(id, request));
     }
 
+    [HttpGet("getDues")]
+    public ActionResult<IReadOnlyList<DueListItemDto>> GetDues([FromQuery] string? period, [FromQuery] bool? isPaid)
+    {
+        return Ok(fees.GetDues(period, isPaid));
+    }
+
+    [HttpPost("createMemberDue/{id:int}")]
+    public ActionResult<MembershipDueDto> CreateDue(int id, CreateMemberDueRequest request)
+    {
+        var due = fees.CreateDue(id, request);
+        return CreatedAtAction(nameof(GetDue), new { id, period = due.Period }, due);
+    }
+
+    [HttpPost("createPeriodDues")]
+    [ProducesResponseType<PeriodDuesDto>(StatusCodes.Status200OK)]
+    public ActionResult<PeriodDuesDto> CreatePeriodDues(PeriodDuesRequest request)
+    {
+        return Ok(fees.CreatePeriodDues(request));
+    }
+
     [HttpGet("getMemberDue/{id:int}/{period}")]
     public ActionResult<MembershipDueDto> GetDue(int id, string period)
     {
@@ -72,5 +107,12 @@ public class MembersController(
     public ActionResult<MembershipDueDto> UpdateDue(int id, string period, MembershipDueRequest request)
     {
         return Ok(fees.UpdateDue(id, period, request));
+    }
+
+    [HttpDelete("deleteMemberDue/{id:int}/{period}")]
+    public IActionResult DeleteDue(int id, string period)
+    {
+        fees.DeleteDue(id, period);
+        return NoContent();
     }
 }

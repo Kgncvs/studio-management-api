@@ -1,11 +1,10 @@
-using System.ComponentModel.DataAnnotations;
 using StudioManagement.DTOs;
 using StudioManagement.Models;
 using StudioManagement.Repositories;
 
 namespace StudioManagement.Services;
 
-// Üye profillerini yönetir; oluşturma veya güncellemede üye adını doğrular.
+// Üye profillerini yönetir; adı doğrular, ödenmiş aidatı olan üyenin silinmesini engeller.
 public class MemberService(IStudioRepository repository)
 {
     // Repository'den gelen üye kayıtlarını, ekrana gereken alanları taşıyan DTO'lara çevirir.
@@ -20,14 +19,17 @@ public class MemberService(IStudioRepository repository)
         return GetById(id);
     }
 
-    internal Member GetRequiredMember(int id) => repository.GetMember(id) ?? throw new KeyNotFoundException("Üye bulunamadı.");
-    private static MemberDto ToDto(Member member) => new(member.Id, member.Name);
-
-    private static string ValidateName(string? name)
+    // Aynı adlı üyeler karışmasın diye silme ada göre değil, yalnızca kimliğe göre yapılır.
+    public void DeleteMember(int id)
     {
-        var trimmed = name?.Trim() ?? "";
-        if (trimmed.Length < 2 || trimmed.Length > 100)
-            throw new ValidationException("Üye adı boş olamaz; 2-100 karakter olmalıdır.");
-        return trimmed;
+        GetRequiredMember(id);
+        var paidCount = repository.CountPaidDues(id);
+        if (paidCount > 0)
+            throw new ConflictException($"Bu üyenin {paidCount} ödenmiş aidat kaydı var. Silinirse tahsilat raporu değişir; önce hatalı aidat kayıtlarını silin.");
+        repository.DeleteMember(id);
     }
+
+    internal Member GetRequiredMember(int id) => repository.GetMember(id) ?? throw new KeyNotFoundException("Üye bulunamadı.");
+    private static MemberDto ToDto(Member member) => new(member.Id, member.Name, member.MonthlyFee);
+    private static string ValidateName(string? name) => InputRules.Name(name, "Üye adı", 2);
 }
