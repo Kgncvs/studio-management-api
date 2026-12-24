@@ -23,7 +23,8 @@ if (port is not null)
 {
     if (!int.TryParse(port, out var portNumber) || portNumber < 1024 || portNumber > 65535)
         throw new InvalidOperationException("PORT 1024-65535 arasında bir sayı olmalıdır.");
-    builder.WebHost.UseUrls($"http://0.0.0.0:{portNumber}");
+    // Dış ağa yalnızca sınırlı demo açılır; tam yetkili yerel API bu bilgisayarın dışından görünmez.
+    builder.WebHost.UseUrls($"http://{(publicDemo ? "0.0.0.0" : "localhost")}:{portNumber}");
 }
 
 builder.Services.AddControllers(options => options.Filters.Add<ApiExceptionFilter>())
@@ -37,7 +38,7 @@ builder.Services.AddControllers(options => options.Filters.Add<ApiExceptionFilte
             });
     });
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options => options.OperationFilter<SwaggerResponseFilter>());
 
 builder.Services.AddSingleton<StudioClock>();
 // Memory geçicidir ve uygulama yeniden başlayınca sıfırlanır; Postgres veriyi kalıcı saklar.
@@ -76,14 +77,18 @@ builder.Services.AddScoped<RoomService>();
 builder.Services.AddScoped<LessonTypeService>();
 builder.Services.AddScoped<TrainerService>();
 builder.Services.AddScoped<MemberService>();
+builder.Services.AddScoped<MemberSummaryService>();
 builder.Services.AddScoped<MemberLessonService>();
 builder.Services.AddScoped<MembershipFeeService>();
+builder.Services.AddScoped<SessionMemberService>();
+builder.Services.AddScoped<ReportService>();
 
 var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(options => options.AddPolicy("React", policy =>
-    policy.WithOrigins(origins).WithMethods("GET", "POST", "PUT").WithHeaders("Content-Type")));
+    policy.WithOrigins(origins).WithMethods("GET", "POST", "PUT", "DELETE").WithHeaders("Content-Type")));
 
 var app = builder.Build();
+app.Logger.LogInformation("Veri kaynağı: {Provider}. Herkese açık demo: {PublicDemo}.", provider, publicDemo ? "evet" : "hayır");
 if (provider == "Postgres")
 {
     try
@@ -94,7 +99,7 @@ if (provider == "Postgres")
     }
     catch (Exception error) when (error is NpgsqlException or ArgumentException or TimeoutException)
     {
-        throw new InvalidOperationException("PostgreSQL bağlantısı/şeması doğrulanamadı. Bağlantıyı, backend rolü yetkilerini ve database/01_schema.sql kurulumunu kontrol edin. Bellek moduna geçilmedi.");
+        throw new InvalidOperationException($"PostgreSQL bağlantısı/şeması doğrulanamadı. Bağlantıyı, backend rolü yetkilerini ve SQL dosyalarının sırayla çalıştırıldığını kontrol edin: database/01_schema.sql, 02_seed.sql, 03_features.sql. Bellek moduna geçilmedi. Neden: {error.GetBaseException().Message}", error);
     }
 }
 if (publicDemo)

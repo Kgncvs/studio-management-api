@@ -29,7 +29,17 @@ try {
         '/api/members/createMember', '/api/members/updateMember/1', '/api/members/getMemberLessons/1',
         '/api/members/updateMemberLessons/1', '/api/members/getMemberMonthlyFee/1',
         '/api/members/updateMemberMonthlyFee/1', '/api/members/getMemberDue/1/2026-12',
-        '/api/members/updateMemberDue/1/2026-12')
+        '/api/members/updateMemberDue/1/2026-12',
+        '/api/members/deleteMember/1', '/api/members/getDues', '/api/members/createMemberDue/1',
+        '/api/members/deleteMemberDue/1/2026-12', '/api/rooms/getRoomById/1', '/api/rooms/createRoom',
+        '/api/rooms/updateRoom/1', '/api/rooms/deleteRoom/1', '/api/trainers/getTrainerById/1',
+        '/api/trainers/createTrainer', '/api/trainers/updateTrainer/1', '/api/trainers/deleteTrainer/1',
+        '/api/lesson-types/getLessonTypeById/1', '/api/lesson-types/createLessonType',
+        '/api/lesson-types/updateLessonType/1', '/api/lesson-types/deleteLessonType/1',
+        '/api/sessions/deleteSession/1', '/api/sessions/getSessionMembers/1',
+        '/api/sessions/addSessionMember/1', '/api/sessions/removeSessionMember/1/1',
+        '/api/reports/getCollectionReport', '/api/reports/getOccupancyReport', '/api/members/getMemberSummary/1',
+        '/api/members/createPeriodDues', '/api/sessions/copyWeek')
     foreach ($path in $privatePaths) {
         foreach ($method in @('GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS')) {
             $request = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::new($method), $path)
