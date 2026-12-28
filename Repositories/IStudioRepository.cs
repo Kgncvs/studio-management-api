@@ -42,17 +42,22 @@ public interface IStudioRepository
     int CopySessions(DateOnly start, DateOnly end, int dayOffset);
 
     // Oturuma katılım kayıtları. Üyeler kayıt sırasıyla gelir.
-    IReadOnlyList<Member> GetSessionMembers(int sessionId);
+    IReadOnlyList<SessionMember> GetSessionMembers(int sessionId);
     IReadOnlyList<MemberSession> GetMemberSessions(int memberId, DateOnly start);
     IReadOnlyDictionary<int, int> GetRegistrationCounts(IReadOnlyList<int> sessionIds);
     void AddRegistration(int sessionId, int memberId);
     void DeleteRegistration(int sessionId, int memberId);
+    void UpdateAttendance(int sessionId, int memberId, bool? attended);
+    void ClearAttendance(int sessionId);
+    // lastDay sonrasındaki dersler sayılmaz.
+    AttendanceCount GetAttendance(int memberId, DateOnly lastDay);
 
     // Üye ve aylık aidat tutarı
     IReadOnlyList<Member> GetMembers();
     Member? GetMember(int id);
-    Member AddMember(string name);
-    void UpdateMemberName(int id, string name);
+    Member AddMember(Member member);
+    // Ad, telefon ve üyelik başlangıcını yazar; aylık aidata dokunmaz.
+    void UpdateMember(Member member);
     void UpdateMonthlyFee(int id, decimal amount);
     void DeleteMember(int id);
 

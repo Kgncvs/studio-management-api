@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace StudioManagement.Services;
 
@@ -24,6 +25,17 @@ public static class InputRules
         if (trimmed.Any(char.IsControl))
             throw new ValidationException($"{field} geçersiz karakter içeriyor.");
         return trimmed;
+    }
+
+    // Telefon isteğe bağlıdır. Boşluk, tire ve parantez atılır; böylece aynı numara hep aynı biçimde saklanır.
+    public static string? Phone(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var phone = string.Concat(value.Where(x => x is not (' ' or '-' or '(' or ')')));
+        // 0 ile başlayan 11 hane veya + ile başlayan yurt dışı biçimi.
+        if (!Regex.IsMatch(phone, @"\A(0[0-9]{10}|\+[0-9]{8,15})\z"))
+            throw new ValidationException("Telefon 0 ile başlayan 11 haneli bir numara olmalıdır; örnek: 0500 123 45 67.");
+        return phone;
     }
 
     // Haftanın pazartesisini bulur; takvimin ilk ve son haftası taşacağı için reddedilir.

@@ -18,7 +18,9 @@ public class MockStudioRepository : IStudioRepository
         "Selin Aydın", "Merve Kılıç", "Burak Şahin", "Elif Yıldız",
         "Gökhan Öztürk", "Zeynep Çelik", "İrem Doğan", "Emre Koç",
         "Ayşe Güneş", "Derya Arslan", "Onur Kaplan", "Çiğdem Polat"
-    }.Select((name, index) => new Member(index + 1, name, 1800)).ToList();
+    }.Select((name, index) => new Member(index + 1, name, 1800,
+        // Uydurma numaralar; ilk üç üyede örnek olarak durur (04_ek_ozellikler.sql ile aynı).
+        index < 3 ? $"0500000000{index + 1}" : null, index < 3 ? new DateOnly(2026, 9, index + 1) : null)).ToList();
     private readonly List<Enrollment> enrollments = Enumerable.Range(1, 12)
         .Select(id => new Enrollment(id, (id - 1) % 3 + 1)).ToList();
     // Ring Salonu üç kişilik olduğu için 1. oturumdaki dördüncü üye bekleme listesindedir.
@@ -229,10 +231,10 @@ public class MockStudioRepository : IStudioRepository
     }
 
     // Oturuma katılım kayıtları
-    public IReadOnlyList<Member> GetSessionMembers(int sessionId)
+    public IReadOnlyList<SessionMember> GetSessionMembers(int sessionId)
     {
         lock (gate) return registrations.Where(x => x.SessionId == sessionId).OrderBy(x => x.Id)
-            .Select(x => members.Single(member => member.Id == x.MemberId)).ToArray();
+            .Select(x => new SessionMember(members.Single(member => member.Id == x.MemberId), x.Attended)).ToArray();
     }
     public IReadOnlyList<MemberSession> GetMemberSessions(int memberId, DateOnly start)
     {
@@ -261,25 +263,48 @@ public class MockStudioRepository : IStudioRepository
     {
         lock (gate) registrations.RemoveAt(FindIndex(registrations, x => x.SessionId == sessionId && x.MemberId == memberId));
     }
+    public void UpdateAttendance(int sessionId, int memberId, bool? attended)
+    {
+        lock (gate)
+        {
+            var index = FindIndex(registrations, x => x.SessionId == sessionId && x.MemberId == memberId);
+            registrations[index] = registrations[index] with { Attended = attended };
+        }
+    }
+    public void ClearAttendance(int sessionId)
+    {
+        lock (gate)
+            for (var i = 0; i < registrations.Count; i++)
+                if (registrations[i].SessionId == sessionId) registrations[i] = registrations[i] with { Attended = null };
+    }
+    public AttendanceCount GetAttendance(int memberId, DateOnly lastDay)
+    {
+        lock (gate)
+        {
+            var marked = registrations.Where(x => x.MemberId == memberId && x.Attended is not null
+                && sessions.Single(session => session.Id == x.SessionId).Date <= lastDay).ToArray();
+            return new AttendanceCount(marked.Count(x => x.Attended == true), marked.Length);
+        }
+    }
 
     // Üye ve aylık aidat tutarı
     public IReadOnlyList<Member> GetMembers() { lock (gate) return members.ToArray(); }
     public Member? GetMember(int id) { lock (gate) return members.Find(x => x.Id == id); }
-    public Member AddMember(string name)
+    public Member AddMember(Member member)
     {
         lock (gate)
         {
-            var member = new Member(nextMemberId++, name, 0);
-            members.Add(member);
-            return member;
+            var saved = member with { Id = nextMemberId++ };
+            members.Add(saved);
+            return saved;
         }
     }
-    public void UpdateMemberName(int id, string name)
+    public void UpdateMember(Member member)
     {
         lock (gate)
         {
-            var index = FindIndex(members, x => x.Id == id);
-            members[index] = members[index] with { Name = name };
+            var index = FindIndex(members, x => x.Id == member.Id);
+            members[index] = member;
         }
     }
     public void UpdateMonthlyFee(int id, decimal amount)

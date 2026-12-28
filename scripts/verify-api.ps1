@@ -80,6 +80,53 @@ try {
     Assert (@($seedDues | Where-Object { $_.isPaid -ne ($null -ne $_.paidOn) }).Count -eq 0) 'Only paid dues have a payment date'
     Assert ((Send GET '/api/members/getMemberById/1').Data.monthlyFee -eq 1800) 'Member DTO has the monthly fee'
 
+    # Egitmen kazanci: yalnizca o ayin biten dersleri, sure x saatlik ucret.
+    $earnA = (Send POST '/api/sessions/createSession' @{ date = '2001-03-05'; time = '10.00'; lessonTypeId = 1; roomId = 1; trainerId = 2; durationMinutes = 90 } 201).Data
+    $earnB = (Send POST '/api/sessions/createSession' @{ date = '2001-03-31'; time = '10.00'; lessonTypeId = 1; roomId = 1; trainerId = 2 } 201).Data
+    $earnC = (Send POST '/api/sessions/createSession' @{ date = '2001-04-01'; time = '10.00'; lessonTypeId = 1; roomId = 1; trainerId = 2 } 201).Data
+    Assert ($earnA.durationMinutes -eq 90 -and $earnB.durationMinutes -eq 60) 'Session duration is stored and defaults to one hour'
+    $earnings = (Send GET '/api/reports/getTrainerEarnings?period=2001-03').Data
+    $row = $earnings.trainers | Where-Object trainerId -eq 2
+    Assert ($row.sessions -eq 2 -and $row.minutes -eq 150 -and $row.amount -eq 1375 -and $earnings.total -eq 1375 -and @($earnings.trainers).Count -eq 4) 'Trainer earnings use duration and hourly fee of one month'
+    $future = (Send POST '/api/sessions/createSession' @{ date = '2099-03-05'; time = '10.00'; lessonTypeId = 1; roomId = 1; trainerId = 2 } 201).Data
+    Assert ((Send GET '/api/reports/getTrainerEarnings?period=2099-03').Data.total -eq 0) 'Future sessions earn nothing yet'
+    $null = Send GET '/api/reports/getTrainerEarnings?period=2001-13' $null 400
+    $null = Send GET '/api/reports/getTrainerEarnings'
+    $null = Send PUT "/api/sessions/updateSession/$($earnA.id)" @{ date = '2001-03-05'; time = '10.00'; lessonTypeId = 1; roomId = 1; trainerId = 2; durationMinutes = 5 } 400
+    $copy = (Send POST '/api/sessions/copyWeek' @{ sourceDate = '2001-03-05'; targetDate = '2001-05-07' }).Data
+    $copied = Rows (Send GET '/api/sessions/getSessions?date=2001-05-07')
+    Assert ($copy.copied -eq 1 -and $copied[0].durationMinutes -eq 90) 'Copied session keeps its duration'
+    foreach ($id in $earnA.id, $earnB.id, $earnC.id, $future.id, $copied[0].id) { $null = Send DELETE "/api/sessions/deleteSession/$id" $null 204 }
+
+    # Ileri tarihe alinan dersin yoklamasi silinir; uyesiz ders de tasinabilir.
+    $move = @{ date = '2001-03-05'; time = '10.00'; lessonTypeId = 1; roomId = 1; trainerId = 2 }
+    $moveId = (Send POST '/api/sessions/createSession' $move 201).Data.id
+    $null = Send PUT "/api/sessions/updateSession/$moveId" ($move + @{ durationMinutes = 45 })
+    $null = Send POST "/api/sessions/addSessionMember/$moveId" @{ memberId = 1 } 201
+    $null = Send PUT "/api/sessions/updateAttendance/$moveId/1" @{ attended = $true }
+    $move.date = '2099-03-05'
+    $null = Send PUT "/api/sessions/updateSession/$moveId" $move
+    Assert ($null -eq (Send GET "/api/sessions/getSessionMembers/$moveId").Data.members[0].attended) 'Moving a session to the future clears attendance'
+    $null = Send DELETE "/api/sessions/removeSessionMember/$moveId/1" $null 204
+    $null = Send PUT "/api/sessions/updateSession/$moveId" $move
+    $null = Send DELETE "/api/sessions/deleteSession/$moveId" $null 204
+
+    # Yoklama: isaretleme, geri alma ve kurallar. Sonda her sey eski haline doner.
+    $marked = (Send PUT '/api/sessions/updateAttendance/1/1' @{ attended = $true }).Data
+    Assert ($marked.members[0].attended -eq $true -and $null -eq $marked.members[1].attended) 'Attendance is stored for one member only'
+    $null = Send PUT '/api/sessions/updateAttendance/1/2' @{ attended = $false }
+    $present = (Send GET '/api/members/getMemberSummary/1').Data
+    $absent = (Send GET '/api/members/getMemberSummary/2').Data
+    Assert ($present.attendedCount -eq 1 -and $present.attendanceTotal -eq 1 -and $absent.attendedCount -eq 0 -and $absent.attendanceTotal -eq 1) 'Member summary counts attendance'
+    $null = Send PUT '/api/sessions/updateAttendance/1/4' @{ attended = $true } 409
+    $null = Send PUT '/api/sessions/updateAttendance/1/9' @{ attended = $true } 404
+    $null = Send PUT '/api/sessions/updateAttendance/999999/1' @{ attended = $true } 404
+    $null = Send POST '/api/sessions/addSessionMember/3' @{ memberId = 1 } 201
+    $null = Send PUT '/api/sessions/updateAttendance/3/1' @{ attended = $true } 400
+    $null = Send DELETE '/api/sessions/removeSessionMember/3/1' $null 204
+    foreach ($id in 1, 2) { $null = Send PUT "/api/sessions/updateAttendance/1/$id" @{ attended = $null } }
+    Assert ((Send GET '/api/members/getMemberSummary/1').Data.attendanceTotal -eq 0) 'Attendance mark can be removed'
+
     $sessionBody = @{ date = $today; time = '09.30'; lessonTypeId = 3; roomId = 3; trainerId = 4 }
     $createdResponse = Send POST '/api/sessions/createSession' $sessionBody 201
     $sessionId = $createdResponse.Data.id
@@ -97,8 +144,25 @@ try {
     $memberId = $memberResponse.Data.id
     Assert ($memberResponse.Headers -match "/api/members/getMemberById/$memberId") 'Member Created response has Location'
     Assert ((Send GET "/api/members/getMemberById/$memberId").Data.name -eq 'Test Uyesi') 'Created member is readable'
+    # Telefon ve uyelik baslangici: bicim, varsayilan gun ve gecersiz girisler.
+    Assert ($memberResponse.Data.joinedOn -eq $today -and $null -eq $memberResponse.Data.phone) 'New member joins today by default'
+    $withPhone = (Send PUT "/api/members/updateMember/$memberId" @{ name = 'Test Uyesi'; phone = '0500 (123) 45-67'; joinedOn = '2026-01-15' }).Data
+    Assert ($withPhone.phone -eq '05001234567' -and $withPhone.joinedOn -eq '2026-01-15') 'Phone is stored without separators'
+    $null = Send PUT "/api/members/updateMember/$memberId" @{ name = 'Test Uyesi'; phone = '12345' } 400
+    $null = Send PUT "/api/members/updateMember/$memberId" @{ name = 'Test Uyesi'; joinedOn = '2999-01-01' } 400
+    Assert ((Send GET "/api/members/getMemberSummary/$memberId").Data.phone -eq '05001234567') 'Rejected update keeps the phone'
     $null = Send PUT "/api/members/updateMember/$memberId" @{ name = 'Guncel Uye' }
     Assert (((Send GET '/api/members/getMembers').Data | Where-Object id -eq $memberId).name -eq 'Guncel Uye') 'Updated member is returned by list'
+    # Aylik aidat uye formundan da yazilir; gonderilmezse kayitli tutar korunur.
+    Assert ($memberResponse.Data.monthlyFee -eq 0) 'Member created without a fee starts at zero'
+    $feeMember = (Send POST '/api/members/createMember' @{ name = 'Aidatli Uye'; monthlyFee = 1750.5 } 201).Data
+    Assert ($feeMember.monthlyFee -eq 1750.5) 'Monthly fee is saved with the new member'
+    Assert ((Send PUT "/api/members/updateMember/$($feeMember.id)" @{ name = 'Aidatli Uye' }).Data.monthlyFee -eq 1750.5) 'Update without a fee keeps it'
+    Assert ((Send PUT "/api/members/updateMember/$($feeMember.id)" @{ name = 'Aidatli Uye'; monthlyFee = 1900 }).Data.monthlyFee -eq 1900) 'Member update changes the fee'
+    $null = Send PUT "/api/members/updateMember/$($feeMember.id)" @{ name = 'Aidatli Uye'; monthlyFee = -1 } 400
+    $null = Send POST '/api/members/createMember' @{ name = 'Aidatli Uye'; monthlyFee = 10.555 } 400
+    Assert ((Send GET "/api/members/getMemberMonthlyFee/$($feeMember.id)").Data.monthlyFee -eq 1900) 'Rejected fee changes nothing'
+    $null = Send DELETE "/api/members/deleteMember/$($feeMember.id)" $null 204
     $null = Send PUT "/api/members/updateMemberLessons/$memberId" @{ lessonTypeIds = @(1, 3) }
     $lessons = (Send GET "/api/members/getMemberLessons/$memberId").Data.lessons
     Assert ($lessons.Count -eq 2 -and $lessons[0].name -eq 'Boks') 'Enrollment replacement is readable with names'
@@ -516,9 +580,11 @@ try {
         'DELETE /api/sessions/deleteSession/{id}',
         'GET /api/sessions/getSessionMembers/{id}',
         'POST /api/sessions/addSessionMember/{id}',
+        'PUT /api/sessions/updateAttendance/{id}/{memberId}',
         'DELETE /api/sessions/removeSessionMember/{id}/{memberId}',
         'GET /api/reports/getCollectionReport',
         'GET /api/reports/getOccupancyReport',
+        'GET /api/reports/getTrainerEarnings',
         'GET /api/members/getMemberSummary/{id}',
         'POST /api/members/createPeriodDues',
         'POST /api/sessions/copyWeek'
@@ -528,7 +594,7 @@ try {
             "$($operation.Name.ToUpperInvariant()) $($path.Name)"
         }
     })
-    Assert ($actualOperations.Count -eq 46 -and -not (Compare-Object $expectedOperations $actualOperations)) 'Swagger exposes only the 46 descriptive operations'
+    Assert ($actualOperations.Count -eq 48 -and -not (Compare-Object $expectedOperations $actualOperations)) 'Swagger exposes only the 48 descriptive operations'
     $legacyOperations = @(
         'GET /api/dashboard/summary',
         'GET /api/members',

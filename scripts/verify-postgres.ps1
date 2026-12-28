@@ -52,7 +52,7 @@ try {
     }
     if (-not $ready) { throw 'Test PostgreSQL did not become ready' }
     DockerCheck @('exec',$container,'psql','-U','postgres','-d','studio_test','-v','ON_ERROR_STOP=1','-c','CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;')
-    foreach ($file in @('01_schema.sql','02_seed.sql','03_features.sql')) {
+    foreach ($file in @('01_schema.sql','02_seed.sql','03_features.sql','04_ek_ozellikler.sql')) {
         DockerCheck @('cp',(Join-Path $root "database/$file"),"${container}:/tmp/$file")
         # 03 calismadan API acilmamali; eksik dosya baslangicta anlasilir bicimde soylenmeli.
         if ($file -eq '03_features.sql') {

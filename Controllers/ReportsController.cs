@@ -4,7 +4,7 @@ using StudioManagement.Services;
 
 namespace StudioManagement.Controllers;
 
-// Raporlar ekranının tahsilat isteğini ReportService’e iletir.
+// Raporlar ekranının tahsilat, doluluk ve eğitmen kazancı isteklerini ReportService’e iletir.
 [ApiController]
 [Route("api/reports")]
 public class ReportsController(ReportService service) : ControllerBase
@@ -19,5 +19,11 @@ public class ReportsController(ReportService service) : ControllerBase
     public ActionResult<OccupancyReportDto> GetOccupancyReport([FromQuery] DateOnly? date, [FromQuery] DateOnly? endDate)
     {
         return Ok(service.GetOccupancyReport(date, endDate));
+    }
+
+    [HttpGet("getTrainerEarnings")]
+    public ActionResult<TrainerEarningsDto> GetTrainerEarnings([FromQuery] string? period)
+    {
+        return Ok(service.GetTrainerEarnings(period));
     }
 }

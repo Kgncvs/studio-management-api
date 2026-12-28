@@ -37,7 +37,7 @@ try {
         '/api/lesson-types/getLessonTypeById/1', '/api/lesson-types/createLessonType',
         '/api/lesson-types/updateLessonType/1', '/api/lesson-types/deleteLessonType/1',
         '/api/sessions/deleteSession/1', '/api/sessions/getSessionMembers/1',
-        '/api/sessions/addSessionMember/1', '/api/sessions/removeSessionMember/1/1',
+        '/api/reports/getTrainerEarnings', '/api/sessions/updateAttendance/1/1', '/api/sessions/addSessionMember/1', '/api/sessions/removeSessionMember/1/1',
         '/api/reports/getCollectionReport', '/api/reports/getOccupancyReport', '/api/members/getMemberSummary/1',
         '/api/members/createPeriodDues', '/api/sessions/copyWeek')
     foreach ($path in $privatePaths) {

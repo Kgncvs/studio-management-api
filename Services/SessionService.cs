@@ -47,6 +47,8 @@ public class SessionService(IStudioRepository repository, StudioClock clock)
         if (repository.GetSession(id) is null) throw new KeyNotFoundException("Oturum bulunamadı.");
         var session = ValidateAndMap(id, request);
         repository.UpdateSession(session);
+        // İleri tarihe alınan ders henüz yapılmamıştır; eski yoklaması geçersizdir.
+        if (session.Date > clock.Today) repository.ClearAttendance(id);
         return ToDto(session);
     }
 
@@ -81,14 +83,15 @@ public class SessionService(IStudioRepository repository, StudioClock clock)
             throw new ValidationException("Seçilen salon mevcut değil.");
         if (repository.GetTrainer(request.TrainerId) is null)
             throw new ValidationException("Seçilen eğitmen mevcut değil.");
-        // Ders süresi tutulmadığı için yalnızca aynı başlangıç saati çakışma sayılır.
+        // Yalnızca aynı başlangıç saati çakışma sayılır; ders süresi kazanç hesabı içindir, burada kullanılmaz.
         // Güncellenen oturum kendisiyle çakışmasın diye kendi kimliği hariç tutulur.
         var sameTime = repository.GetSessions(request.Date).Where(x => x.Id != id && x.Time == time).ToArray();
         if (sameTime.Any(x => x.RoomId == request.RoomId))
             throw new ConflictException("Bu salonda aynı tarih ve saatte başka bir oturum var. Saati veya salonu değiştirin.");
         if (sameTime.Any(x => x.TrainerId == request.TrainerId))
             throw new ConflictException("Bu eğitmenin aynı tarih ve saatte başka bir oturumu var. Saati veya eğitmeni değiştirin.");
-        return new Session(id, request.Date.Value, time, request.LessonTypeId, request.RoomId, request.TrainerId);
+        return new Session(id, request.Date.Value, time, request.LessonTypeId, request.RoomId, request.TrainerId,
+            request.DurationMinutes);
     }
 
     private SessionDto ToDto(Session session) => ToDtos([session]).Single();
@@ -110,7 +113,7 @@ public class SessionService(IStudioRepository repository, StudioClock clock)
                 throw new ConflictException("Program bu sırada değişti. Listeyi yenileyin.");
             return new SessionDto(session.Id, session.Date, session.Time.ToString("HH.mm", CultureInfo.InvariantCulture),
                 lesson.Id, lesson.Name, room.Id, room.Name, trainer.Id, trainer.Name,
-                room.Capacity, memberCounts.GetValueOrDefault(session.Id));
+                room.Capacity, memberCounts.GetValueOrDefault(session.Id), session.DurationMinutes);
         }).ToArray();
     }
 }

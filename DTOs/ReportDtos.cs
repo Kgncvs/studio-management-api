@@ -24,3 +24,7 @@ public record OccupancyReportDto(
     IReadOnlyList<OccupancyRowDto> Lessons);
 
 public record OccupancyRowDto(string Name, int Sessions, int Capacity, int Seated, int Waiting, int Rate);
+
+// Eğitmenlerin seçilen aydaki kazancı. Yalnızca bitmiş dersler sayılır.
+public record TrainerEarningsDto(string Period, IReadOnlyList<TrainerEarningDto> Trainers, decimal Total, string Currency);
+public record TrainerEarningDto(int TrainerId, string Name, int Sessions, int Minutes, decimal HourlyFee, decimal Amount);

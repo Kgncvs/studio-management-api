@@ -21,10 +21,12 @@ public record SessionDto(
     int TrainerId,
     string Trainer,
     int Capacity,
-    int MemberCount);
+    int MemberCount,
+    int DurationMinutes);
 
 // IsWaiting true ise üye kapasite dolduğu için bekleme listesindedir.
-public record SessionMemberDto(int MemberId, string Name, bool IsWaiting);
+// Attended: true geldi, false gelmedi, null yoklama alınmadı.
+public record SessionMemberDto(int MemberId, string Name, bool IsWaiting, bool? Attended);
 
 public record SessionMembersDto(
     int SessionId,
@@ -58,10 +60,19 @@ public class SessionRequest
     public int RoomId { get; set; }
     [Range(1, int.MaxValue, ErrorMessage = "Geçerli bir eğitmen kimliği girin.")]
     public int TrainerId { get; set; }
+    // Gönderilmezse ders bir saat sayılır.
+    [Range(15, 240, ErrorMessage = "Ders süresi 15 ile 240 dakika arasında olmalıdır.")]
+    public int DurationMinutes { get; set; } = 60;
 }
 
 public class SessionMemberRequest
 {
     [Range(1, int.MaxValue, ErrorMessage = "Geçerli bir üye kimliği girin.")]
     public int MemberId { get; set; }
+}
+
+// null göndermek işareti kaldırır.
+public class AttendanceRequest
+{
+    public bool? Attended { get; set; }
 }

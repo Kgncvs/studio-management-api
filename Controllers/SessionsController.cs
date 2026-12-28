@@ -68,6 +68,12 @@ public class SessionsController(SessionService service, SessionMemberService mem
         return CreatedAtAction(nameof(GetMembers), new { id }, members.AddMember(id, request));
     }
 
+    [HttpPut("updateAttendance/{id:int}/{memberId:int}")]
+    public ActionResult<SessionMembersDto> UpdateAttendance(int id, int memberId, AttendanceRequest request)
+    {
+        return Ok(members.UpdateAttendance(id, memberId, request));
+    }
+
     [HttpDelete("removeSessionMember/{id:int}/{memberId:int}")]
     public IActionResult RemoveMember(int id, int memberId)
     {

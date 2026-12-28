@@ -74,6 +74,26 @@ public class ReportService(IStudioRepository repository, SessionService sessions
             repository.GetLessonTypes().Select(lesson => ToRow(lesson.Name, rows.Where(x => x.LessonTypeId == lesson.Id))).ToArray());
     }
 
+    // Dönem verilmezse bu ay hesaplanır. Kazanç = biten derslerin süresi x eğitmenin şimdiki saatlik ücreti.
+    public TrainerEarningsDto GetTrainerEarnings(string? period)
+    {
+        period ??= clock.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        InputRules.Period(period);
+        var monthStart = DateOnly.ParseExact(period + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var monthEnd = new DateOnly(monthStart.Year, monthStart.Month, DateTime.DaysInMonth(monthStart.Year, monthStart.Month));
+        var now = clock.Now;
+        var finished = repository.GetSessions(monthStart, endDate: monthEnd)
+            .Where(x => x.Date.ToDateTime(x.Time) <= now.AddMinutes(-x.DurationMinutes))
+            .ToLookup(x => x.TrainerId);
+        var trainers = repository.GetTrainers().Select(trainer =>
+        {
+            var minutes = finished[trainer.Id].Sum(x => x.DurationMinutes);
+            var amount = Math.Round(minutes * trainer.HourlyFee / 60, 2, MidpointRounding.AwayFromZero);
+            return new TrainerEarningDto(trainer.Id, trainer.Name, finished[trainer.Id].Count(), minutes, trainer.HourlyFee, amount);
+        }).ToArray();
+        return new TrainerEarningsDto(period, trainers, trainers.Sum(x => x.Amount), "TRY");
+    }
+
     private static OccupancyRowDto ToRow(string name, IEnumerable<SessionDto> source)
     {
         var rows = source.ToArray();

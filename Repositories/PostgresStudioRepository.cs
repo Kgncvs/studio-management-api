@@ -9,16 +9,16 @@ public class PostgresStudioRepository(NpgsqlDataSource dataSource) : IStudioRepo
 {
     public void CheckConnection()
     {
-        // LIMIT 0 veri okumaz; tablo veya sütun eksikse (ör. 03_features.sql çalışmadıysa) hata verir.
+        // LIMIT 0 veri okumaz; tablo veya sütun eksikse (ör. 04_ek_ozellikler.sql çalışmadıysa) hata verir.
         using var command = dataSource.CreateCommand("""
             SELECT id, name, capacity FROM studio.rooms LIMIT 0;
             SELECT id, name, hourly_fee FROM studio.trainers LIMIT 0;
             SELECT id, name FROM studio.lesson_types LIMIT 0;
-            SELECT id, session_date, start_time, lesson_type_id, room_id, trainer_id FROM studio.sessions LIMIT 0;
-            SELECT id, name, monthly_fee FROM studio.members LIMIT 0;
+            SELECT id, session_date, start_time, lesson_type_id, room_id, trainer_id, duration_minutes FROM studio.sessions LIMIT 0;
+            SELECT id, name, monthly_fee, phone, joined_on FROM studio.members LIMIT 0;
             SELECT member_id, lesson_type_id FROM studio.enrollments LIMIT 0;
             SELECT member_id, period, amount, is_paid, paid_on FROM studio.membership_dues LIMIT 0;
-            SELECT id, session_id, member_id FROM studio.session_registrations LIMIT 0;
+            SELECT id, session_id, member_id, attended FROM studio.session_registrations LIMIT 0;
             """);
         command.ExecuteNonQuery();
     }
@@ -67,7 +67,7 @@ public class PostgresStudioRepository(NpgsqlDataSource dataSource) : IStudioRepo
     // Ders programı
     public IReadOnlyList<Session> GetSessions(DateOnly? date = null, int? roomId = null, DateOnly? endDate = null)
     {
-        var sql = "SELECT id, session_date, start_time, lesson_type_id, room_id, trainer_id FROM studio.sessions WHERE true";
+        var sql = "SELECT id, session_date, start_time, lesson_type_id, room_id, trainer_id, duration_minutes FROM studio.sessions WHERE true";
         var parameters = new List<(string, object)>();
         if (date.HasValue)
         {
@@ -80,27 +80,28 @@ public class PostgresStudioRepository(NpgsqlDataSource dataSource) : IStudioRepo
         return Query(sql + " ORDER BY session_date, start_time, id", ReadSession, parameters.ToArray());
     }
     public Session? GetSession(int id) => Query("""
-        SELECT id, session_date, start_time, lesson_type_id, room_id, trainer_id
+        SELECT id, session_date, start_time, lesson_type_id, room_id, trainer_id, duration_minutes
         FROM studio.sessions WHERE id = @id
         """, ReadSession, ("id", id)).SingleOrDefault();
     public Session AddSession(Session session) => Query("""
-        INSERT INTO studio.sessions (session_date, start_time, lesson_type_id, room_id, trainer_id)
-        VALUES (@date, @time, @lesson, @room, @trainer)
-        RETURNING id, session_date, start_time, lesson_type_id, room_id, trainer_id
+        INSERT INTO studio.sessions (session_date, start_time, lesson_type_id, room_id, trainer_id, duration_minutes)
+        VALUES (@date, @time, @lesson, @room, @trainer, @duration)
+        RETURNING id, session_date, start_time, lesson_type_id, room_id, trainer_id, duration_minutes
         """, ReadSession, ("date", session.Date), ("time", session.Time), ("lesson", session.LessonTypeId),
-        ("room", session.RoomId), ("trainer", session.TrainerId)).Single();
+        ("room", session.RoomId), ("trainer", session.TrainerId), ("duration", session.DurationMinutes)).Single();
     public void UpdateSession(Session session) => Execute("""
         UPDATE studio.sessions SET session_date = @date, start_time = @time,
-        lesson_type_id = @lesson, room_id = @room, trainer_id = @trainer WHERE id = @id
+        lesson_type_id = @lesson, room_id = @room, trainer_id = @trainer,
+        duration_minutes = @duration WHERE id = @id
         """, ("date", session.Date), ("time", session.Time), ("lesson", session.LessonTypeId),
-        ("room", session.RoomId), ("trainer", session.TrainerId), ("id", session.Id));
+        ("room", session.RoomId), ("trainer", session.TrainerId), ("duration", session.DurationMinutes), ("id", session.Id));
     // Katılım kayıtlarını aynı komut içinde FK'deki ON DELETE CASCADE siler.
     public void DeleteSession(int id) => Execute("DELETE FROM studio.sessions WHERE id = @id", ("id", id));
 
     // Bütün hafta tek komutla kopyalanır. Dolu saatleri iki UNIQUE indeks bulur, ON CONFLICT o satırları atlar.
     public int CopySessions(DateOnly start, DateOnly end, int dayOffset) => Query("""
-        INSERT INTO studio.sessions (session_date, start_time, lesson_type_id, room_id, trainer_id)
-        SELECT session_date + @offset, start_time, lesson_type_id, room_id, trainer_id
+        INSERT INTO studio.sessions (session_date, start_time, lesson_type_id, room_id, trainer_id, duration_minutes)
+        SELECT session_date + @offset, start_time, lesson_type_id, room_id, trainer_id, duration_minutes
         FROM studio.sessions WHERE session_date BETWEEN @start AND @end
         ORDER BY session_date, start_time, id
         ON CONFLICT DO NOTHING
@@ -108,20 +109,20 @@ public class PostgresStudioRepository(NpgsqlDataSource dataSource) : IStudioRepo
         """, row => row.GetInt32(0), ("offset", dayOffset), ("start", start), ("end", end)).Count;
 
     // Oturuma katılım kayıtları
-    public IReadOnlyList<Member> GetSessionMembers(int sessionId) => Query("""
-        SELECT m.id, m.name, m.monthly_fee
+    public IReadOnlyList<SessionMember> GetSessionMembers(int sessionId) => Query("""
+        SELECT m.id, m.name, m.monthly_fee, m.phone, m.joined_on, r.attended
         FROM studio.session_registrations r JOIN studio.members m ON m.id = r.member_id
         WHERE r.session_id = @id ORDER BY r.id
-        """, ReadMember, ("id", sessionId));
+        """, row => new SessionMember(ReadMember(row), row.IsDBNull(5) ? null : row.GetBoolean(5)), ("id", sessionId));
     // Alt sorgu üyenin o oturumdaki sırasını sayar; servis bunu kapasiteyle karşılaştırıp beklemeyi bulur.
     public IReadOnlyList<MemberSession> GetMemberSessions(int memberId, DateOnly start) => Query("""
-        SELECT s.id, s.session_date, s.start_time, s.lesson_type_id, s.room_id, s.trainer_id,
+        SELECT s.id, s.session_date, s.start_time, s.lesson_type_id, s.room_id, s.trainer_id, s.duration_minutes,
                (SELECT count(*)::int FROM studio.session_registrations other
                 WHERE other.session_id = r.session_id AND other.id <= r.id)
         FROM studio.session_registrations r JOIN studio.sessions s ON s.id = r.session_id
         WHERE r.member_id = @id AND s.session_date >= @start
         ORDER BY s.session_date, s.start_time, s.id
-        """, row => new MemberSession(ReadSession(row), row.GetInt32(6)), ("id", memberId), ("start", start));
+        """, row => new MemberSession(ReadSession(row), row.GetInt32(7)), ("id", memberId), ("start", start));
     public IReadOnlyDictionary<int, int> GetRegistrationCounts(IReadOnlyList<int> sessionIds) => Query("""
         SELECT session_id, count(*)::int FROM studio.session_registrations
         WHERE session_id = ANY(@ids) GROUP BY session_id
@@ -145,17 +146,33 @@ public class PostgresStudioRepository(NpgsqlDataSource dataSource) : IStudioRepo
     public void DeleteRegistration(int sessionId, int memberId) => Execute(
         "DELETE FROM studio.session_registrations WHERE session_id = @session AND member_id = @member",
         ("session", sessionId), ("member", memberId));
+    public void UpdateAttendance(int sessionId, int memberId, bool? attended) => Execute(
+        "UPDATE studio.session_registrations SET attended = @attended WHERE session_id = @session AND member_id = @member",
+        ("attended", OrNull(attended)), ("session", sessionId), ("member", memberId));
+    // Kayıtlı üye olmayabilir; Execute sıfır satırda hata verdiği için burada kullanılmaz.
+    public void ClearAttendance(int sessionId)
+    {
+        using var command = CreateCommand("UPDATE studio.session_registrations SET attended = NULL WHERE session_id = @id", [("id", sessionId)]);
+        command.ExecuteNonQuery();
+    }
+    // count(sütun) boş (NULL) satırları saymaz; yoklaması alınmamış dersler böylece dışarıda kalır.
+    public AttendanceCount GetAttendance(int memberId, DateOnly lastDay) => Query("""
+        SELECT count(*) FILTER (WHERE r.attended)::int, count(r.attended)::int
+        FROM studio.session_registrations r JOIN studio.sessions s ON s.id = r.session_id
+        WHERE r.member_id = @id AND s.session_date <= @lastDay
+        """, row => new AttendanceCount(row.GetInt32(0), row.GetInt32(1)), ("id", memberId), ("lastDay", lastDay)).Single();
 
     // Üye ve aylık aidat tutarı
-    public IReadOnlyList<Member> GetMembers() => Query("SELECT id, name, monthly_fee FROM studio.members ORDER BY id", ReadMember);
-    public Member? GetMember(int id) => Query("SELECT id, name, monthly_fee FROM studio.members WHERE id = @id",
+    public IReadOnlyList<Member> GetMembers() => Query("SELECT id, name, monthly_fee, phone, joined_on FROM studio.members ORDER BY id", ReadMember);
+    public Member? GetMember(int id) => Query("SELECT id, name, monthly_fee, phone, joined_on FROM studio.members WHERE id = @id",
         ReadMember, ("id", id)).SingleOrDefault();
-    public Member AddMember(string name) => Query("""
-        INSERT INTO studio.members (name, monthly_fee) VALUES (@name, 0)
-        RETURNING id, name, monthly_fee
-        """, ReadMember, ("name", name)).Single();
-    public void UpdateMemberName(int id, string name) => Execute("UPDATE studio.members SET name = @name WHERE id = @id",
-        ("name", name), ("id", id));
+    public Member AddMember(Member member) => Query("""
+        INSERT INTO studio.members (name, monthly_fee, phone, joined_on) VALUES (@name, @fee, @phone, @joinedOn)
+        RETURNING id, name, monthly_fee, phone, joined_on
+        """, ReadMember, ("name", member.Name), ("fee", member.MonthlyFee), ("phone", OrNull(member.Phone)), ("joinedOn", OrNull(member.JoinedOn))).Single();
+    public void UpdateMember(Member member) => Execute(
+        "UPDATE studio.members SET name = @name, monthly_fee = @fee, phone = @phone, joined_on = @joinedOn WHERE id = @id",
+        ("name", member.Name), ("fee", member.MonthlyFee), ("phone", OrNull(member.Phone)), ("joinedOn", OrNull(member.JoinedOn)), ("id", member.Id));
     public void UpdateMonthlyFee(int id, decimal amount) => Execute("UPDATE studio.members SET monthly_fee = @amount WHERE id = @id",
         ("amount", amount), ("id", id));
 
@@ -304,15 +321,17 @@ public class PostgresStudioRepository(NpgsqlDataSource dataSource) : IStudioRepo
     private static (string, object)[] DueParameters(MembershipDue due) =>
     [
         ("id", due.MemberId), ("period", due.Period), ("amount", due.Amount), ("paid", due.IsPaid),
-        // C# null değeri SQL'e DBNull olarak gönderilir.
-        ("paidOn", due.PaidOn.HasValue ? due.PaidOn.Value : DBNull.Value)
+        ("paidOn", OrNull(due.PaidOn))
     ];
+    // C# null değeri SQL'e DBNull olarak gönderilir.
+    private static object OrNull(object? value) => value ?? DBNull.Value;
     private static Room ReadRoom(NpgsqlDataReader row) => new(row.GetInt32(0), row.GetString(1), row.GetInt32(2));
     private static Trainer ReadTrainer(NpgsqlDataReader row) => new(row.GetInt32(0), row.GetString(1), row.GetDecimal(2));
     private static LessonType ReadLessonType(NpgsqlDataReader row) => new(row.GetInt32(0), row.GetString(1));
-    private static Member ReadMember(NpgsqlDataReader row) => new(row.GetInt32(0), row.GetString(1), row.GetDecimal(2));
+    private static Member ReadMember(NpgsqlDataReader row) => new(row.GetInt32(0), row.GetString(1), row.GetDecimal(2),
+        row.IsDBNull(3) ? null : row.GetString(3), ReadDate(row, 4));
     private static Session ReadSession(NpgsqlDataReader row) => new(row.GetInt32(0), row.GetFieldValue<DateOnly>(1),
-        row.GetFieldValue<TimeOnly>(2), row.GetInt32(3), row.GetInt32(4), row.GetInt32(5));
+        row.GetFieldValue<TimeOnly>(2), row.GetInt32(3), row.GetInt32(4), row.GetInt32(5), row.GetInt32(6));
     private static DueWithMember ReadDueWithMember(NpgsqlDataReader row) => new(row.GetInt32(0), row.GetString(1),
         row.GetString(2), row.GetDecimal(3), row.GetBoolean(4), ReadDate(row, 5));
     private static DateOnly? ReadDate(NpgsqlDataReader row, int index) =>

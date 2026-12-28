@@ -18,7 +18,9 @@ public class MemberSummaryService(IStudioRepository repository, MemberService me
             .ToArray();
         var dues = repository.GetMemberDues(id).OrderByDescending(x => x.Period, StringComparer.Ordinal).ToArray();
         var pending = dues.Where(x => !x.IsPaid).ToArray();
-        return new MemberSummaryDto(member.Id, member.Name, member.MonthlyFee, lessons.GetLessons(id).Lessons, upcoming,
+        var attendance = repository.GetAttendance(id, clock.Today);
+        return new MemberSummaryDto(member.Id, member.Name, member.Phone, member.JoinedOn, member.MonthlyFee, lessons.GetLessons(id).Lessons, upcoming,
+            attendance.Attended, attendance.Total,
             dues.Where(x => x.IsPaid).Sum(x => x.Amount), pending.Sum(x => x.Amount), pending.Length,
             dues.Select(MembershipFeeService.ToListItem).ToArray(), "TRY");
     }

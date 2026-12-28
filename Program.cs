@@ -99,7 +99,7 @@ if (provider == "Postgres")
     }
     catch (Exception error) when (error is NpgsqlException or ArgumentException or TimeoutException)
     {
-        throw new InvalidOperationException($"PostgreSQL bağlantısı/şeması doğrulanamadı. Bağlantıyı, backend rolü yetkilerini ve SQL dosyalarının sırayla çalıştırıldığını kontrol edin: database/01_schema.sql, 02_seed.sql, 03_features.sql. Bellek moduna geçilmedi. Neden: {error.GetBaseException().Message}", error);
+        throw new InvalidOperationException($"PostgreSQL bağlantısı/şeması doğrulanamadı. Bağlantıyı, backend rolü yetkilerini ve SQL dosyalarının sırayla çalıştırıldığını kontrol edin: database/01_schema.sql, 02_seed.sql, 03_features.sql, 04_ek_ozellikler.sql. Bellek moduna geçilmedi. Neden: {error.GetBaseException().Message}", error);
     }
 }
 if (publicDemo)

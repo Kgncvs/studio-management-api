@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace StudioManagement.DTOs;
 
 // Üye, ders kaydı ve aidat işlemlerinde kullanılan JSON alanlarını tanımlar.
-public record MemberDto(int Id, string Name, decimal MonthlyFee);
+public record MemberDto(int Id, string Name, decimal MonthlyFee, string? Phone, DateOnly? JoinedOn);
 
 public record MemberLessonsDto(
     int MemberId,
@@ -36,9 +36,13 @@ public record DueListItemDto(
 public record MemberSummaryDto(
     int Id,
     string Name,
+    string? Phone,
+    DateOnly? JoinedOn,
     decimal MonthlyFee,
     IReadOnlyList<LookupDto> Lessons,
     IReadOnlyList<MemberSessionDto> UpcomingSessions,
+    int AttendedCount,
+    int AttendanceTotal,
     decimal PaidTotal,
     decimal PendingTotal,
     int PendingCount,
@@ -68,6 +72,12 @@ public class MemberRequest
     [Required(ErrorMessage = "Üye adı zorunludur.")]
     [StringLength(100, MinimumLength = 2, ErrorMessage = "Üye adı 2-100 karakter olmalıdır.")]
     public string Name { get; set; } = "";
+    // İkisi de isteğe bağlıdır. Yeni üyede tarih gönderilmezse bugün yazılır.
+    public string? Phone { get; set; }
+    public DateOnly? JoinedOn { get; set; }
+    // Gönderilmezse yeni üyede 0 yazılır, güncellemede kayıtlı tutar korunur.
+    [Range(typeof(decimal), "0", "1000000", ErrorMessage = "Aidat 0 ile 1000000 arasında olmalıdır.")]
+    public decimal? MonthlyFee { get; set; }
 }
 
 // Boş dizi tüm ders seçimlerini kaldırır; alanı hiç göndermemek geçersizdir.

@@ -5,8 +5,8 @@ using StudioManagement.Repositories;
 
 namespace StudioManagement.Services;
 
-// Üyeleri belirli bir oturuma kaydeder, kaydı siler ve bekleme listesini hesaplar.
-public class SessionMemberService(IStudioRepository repository)
+// Üyeleri belirli bir oturuma kaydeder, kaydı siler, yoklama alır ve bekleme listesini hesaplar.
+public class SessionMemberService(IStudioRepository repository, StudioClock clock)
 {
     public SessionMembersDto GetMembers(int sessionId)
     {
@@ -15,7 +15,7 @@ public class SessionMemberService(IStudioRepository repository)
         // Üyeler kayıt sırasıyla gelir: ilk "kapasite" kadarı derste, sonrakiler beklemededir.
         // Bekleme durumu saklanmaz; biri çıkınca sıradaki üye kendiliğinden öne geçer.
         var members = repository.GetSessionMembers(sessionId)
-            .Select((member, index) => new SessionMemberDto(member.Id, member.Name, index >= capacity))
+            .Select((row, index) => new SessionMemberDto(row.Member.Id, row.Member.Name, index >= capacity, row.Attended))
             .ToArray();
         return new SessionMembersDto(sessionId, capacity, members);
     }
@@ -39,6 +39,20 @@ public class SessionMemberService(IStudioRepository repository)
         repository.DeleteRegistration(sessionId, memberId);
     }
 
+    // Yoklama: üyenin derse gelip gelmediğini yazar.
+    public SessionMembersDto UpdateAttendance(int sessionId, int memberId, AttendanceRequest request)
+    {
+        var session = GetRequiredSession(sessionId);
+        var member = GetMembers(sessionId).Members.FirstOrDefault(x => x.MemberId == memberId)
+            ?? throw new KeyNotFoundException("Bu üyenin bu oturumda kaydı yok.");
+        if (session.Date > clock.Today)
+            throw new ValidationException("Yoklama, ders günü gelmeden alınamaz.");
+        if (member.IsWaiting && request.Attended is not null)
+            throw new ConflictException("Bekleme listesindeki üyenin yoklaması alınamaz; önce derste yer açılmalıdır.");
+        repository.UpdateAttendance(sessionId, memberId, request.Attended);
+        return GetMembers(sessionId);
+    }
+
     private Session GetRequiredSession(int id) => repository.GetSession(id) ?? throw new KeyNotFoundException("Oturum bulunamadı.");
-    private bool IsRegistered(int sessionId, int memberId) => repository.GetSessionMembers(sessionId).Any(x => x.Id == memberId);
+    private bool IsRegistered(int sessionId, int memberId) => repository.GetSessionMembers(sessionId).Any(x => x.Member.Id == memberId);
 }

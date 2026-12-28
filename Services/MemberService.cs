@@ -1,21 +1,23 @@
+using System.ComponentModel.DataAnnotations;
 using StudioManagement.DTOs;
 using StudioManagement.Models;
 using StudioManagement.Repositories;
 
 namespace StudioManagement.Services;
 
-// Üye profillerini yönetir; adı doğrular, ödenmiş aidatı olan üyenin silinmesini engeller.
-public class MemberService(IStudioRepository repository)
+// Üye profillerini yönetir; adı, telefonu, tarihi ve aylık aidatı doğrular, ödenmiş aidatı olan üyenin silinmesini engeller.
+public class MemberService(IStudioRepository repository, StudioClock clock)
 {
     // Repository'den gelen üye kayıtlarını, ekrana gereken alanları taşıyan DTO'lara çevirir.
     public IReadOnlyList<MemberDto> GetMembers() => repository.GetMembers().Select(ToDto).ToArray();
     public MemberDto GetById(int id) => ToDto(GetRequiredMember(id));
-    public MemberDto Create(MemberRequest request) => ToDto(repository.AddMember(ValidateName(request.Name)));
+    public MemberDto Create(MemberRequest request) => ToDto(repository.AddMember(
+        ValidateAndMap(0, request, 0) with { JoinedOn = request.JoinedOn ?? clock.Today }));
 
     public MemberDto Update(int id, MemberRequest request)
     {
-        GetRequiredMember(id);
-        repository.UpdateMemberName(id, ValidateName(request.Name));
+        var current = GetRequiredMember(id);
+        repository.UpdateMember(ValidateAndMap(id, request, current.MonthlyFee));
         return GetById(id);
     }
 
@@ -30,6 +32,13 @@ public class MemberService(IStudioRepository repository)
     }
 
     internal Member GetRequiredMember(int id) => repository.GetMember(id) ?? throw new KeyNotFoundException("Üye bulunamadı.");
-    private static MemberDto ToDto(Member member) => new(member.Id, member.Name, member.MonthlyFee);
-    private static string ValidateName(string? name) => InputRules.Name(name, "Üye adı", 2);
+    private static MemberDto ToDto(Member member) => new(member.Id, member.Name, member.MonthlyFee, member.Phone, member.JoinedOn);
+    // İstekte aylık aidat yoksa currentFee yazılır; böylece kayıtlı tutar yanlışlıkla sıfırlanmaz.
+    private Member ValidateAndMap(int id, MemberRequest request, decimal currentFee)
+    {
+        if (request.JoinedOn > clock.Today) throw new ValidationException("Üyelik başlangıcı gelecekte olamaz.");
+        if (request.JoinedOn?.Year < 1950) throw new ValidationException("Üyelik başlangıcı 1950 veya sonrası olmalıdır.");
+        return new Member(id, InputRules.Name(request.Name, "Üye adı", 2),
+            InputRules.Money(request.MonthlyFee ?? currentFee, "Aylık aidat"), InputRules.Phone(request.Phone), request.JoinedOn);
+    }
 }
